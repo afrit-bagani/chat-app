@@ -1,0 +1,109 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RoomType {
+  DIRECT
+  GROUP
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  FILE
+  SYSTEM // join, leaves, rename 
+}
+
+model User {
+  id                Int       @id @default(autoincrement())
+  name              String
+  email             String    @unique
+  password          String
+  avatarUrl         String?
+  lastSeen          DateTime?
+  isVerified        Boolean   @default(false)
+  verificationToken String?
+  tokenExpires      DateTime?
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime? @updatedAt
+
+  rooms    RoomMember[]
+  messages Message[]
+  sessions Session[]
+
+  roomCreated Room[] @relation("RoomsCreatedByUser")
+
+  @@index([name])
+}
+
+model Room {
+  id            Int      @id @default(autoincrement())
+  name          String?
+  type          RoomType
+  createdById   Int?
+  createdByUser User?    @relation("RoomsCreatedByUser", fields: [createdById], references: [id], onDelete: Cascade)
+  directKey     String?  @unique // For DM only it will be build form both user id, null for group
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  members  RoomMember[]
+  messages Message[]
+
+  @@index([type])
+}
+
+model RoomMember {
+  id        Int      @id @default(autoincrement())
+  roomId    Int
+  userId    Int
+  isAdmin   Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  room Room @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, userId]) // a user appears once per room
+  @@index([userId])
+  @@index([roomId])
+}
+
+model Message {
+  id       Int         @id @default(autoincrement())
+  type     MessageType @default(TEXT)
+  senderId Int? // null for system
+  roomId   Int
+  content  String?
+  metaData Json?
+
+  sendAt    DateTime  @default(now())
+  editedAt  DateTime? @updatedAt()
+  deletedAt DateTime?
+
+  room Room  @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user User? @relation(fields: [senderId], references: [id], onDelete: SetNull)
+
+  @@index([roomId, sendAt])
+  @@index([senderId])
+}
+
+model Session {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  token     String   @unique
+  createdAt DateTime @default(now())
+  expireAt  DateTime
+  ip        String?
+  userAgent String?
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([expireAt])
+}
